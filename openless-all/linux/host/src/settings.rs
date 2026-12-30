@@ -696,7 +696,7 @@ mod tests {
             modifiers: vec!["cmd".into(), "shift".into(), "banana".into()],
         };
         assert_eq!(shortcut_to_raw(&binding).unwrap(), (0xff0d, 64 | 1));
-        assert_eq!(binding_to_fcitx_key(&binding), "Super+Shift+enter");
+        assert_eq!(binding_to_fcitx_key(&binding), "Super+Shift+Return");
     }
 
     #[test]

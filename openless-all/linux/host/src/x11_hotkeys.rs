@@ -342,6 +342,37 @@ fn wake_thread(waker: &Mutex<Option<std::thread::Thread>>) {
     }
 }
 
+#[cfg(feature = "x11-clipboard")]
+fn push_modifier_edges(
+    edges: impl IntoIterator<Item = crate::x11_modifiers::Edge>,
+    symbol: u32,
+    queue: &Mutex<VecDeque<LinuxHotkeyEvent>>,
+    waker: &Mutex<Option<std::thread::Thread>>,
+) {
+    use crate::x11_modifiers::Edge;
+    for edge in edges {
+        let at = Instant::now();
+        queue.lock().unwrap().push_back(match edge {
+            Edge::Pressed(press_id) => LinuxHotkeyEvent::DictationPressed { symbol, states: 0, press_id, at },
+            Edge::Combined(press_id) => LinuxHotkeyEvent::DictationCombined { symbol, states: 0, press_id, at },
+            Edge::Released(press_id) => LinuxHotkeyEvent::DictationReleased { symbol, states: 0, press_id, at },
+        });
+        wake_thread(waker);
+    }
+}
+
+#[cfg(feature = "x11-clipboard")]
+fn finish_modifier(
+    watch: Option<crate::x11_modifiers::ModifierWatch>,
+    queue: &Mutex<VecDeque<LinuxHotkeyEvent>>,
+    waker: &Mutex<Option<std::thread::Thread>>,
+) {
+    if let Some(watch) = watch {
+        let symbol = watch.symbol();
+        push_modifier_edges(watch.finish(), symbol, queue, waker);
+    }
+}
+
 fn run_x11_loop(
     api: X11Api,
     queue: Arc<Mutex<VecDeque<LinuxHotkeyEvent>>>,
@@ -366,6 +397,8 @@ fn run_x11_loop(
         let mut grabbed: Vec<(c_int, c_uint)> = Vec::new();
         let mut lookup: HashMap<(u8, c_uint), RawGrabSpec> = HashMap::new();
         let mut held: HashMap<(u8, c_uint), (u64, RawGrabSpec)> = HashMap::new();
+        #[cfg(feature = "x11-clipboard")]
+        let mut modifier: Option<crate::x11_modifiers::ModifierWatch> = None;
 
         while !stop.load(Ordering::Acquire) {
             let next_target = desired.lock().unwrap().clone();
@@ -405,10 +438,27 @@ fn run_x11_loop(
                     }
                 }
                 (api.flush)(display);
+                #[cfg(feature = "x11-clipboard")]
+                {
+                    finish_modifier(modifier.take(), &queue, &waker);
+                    modifier = crate::x11_modifiers::ModifierWatch::start(&next_target);
+                }
                 current_target = Some(next_target);
             }
 
             let mut processed = false;
+            #[cfg(feature = "x11-clipboard")]
+            if let Some(watch) = &mut modifier {
+                let (edges, lost) = match watch.poll() {
+                    Ok(edges) => (edges, false),
+                    Err(edges) => (edges, true),
+                };
+                processed = !edges.is_empty();
+                push_modifier_edges(edges, watch.symbol(), &queue, &waker);
+                if lost {
+                    modifier = None;
+                }
+            }
             while (api.pending)(display) > 0 {
                 processed = true;
                 let mut event = std::mem::zeroed::<XEvent>();
@@ -463,6 +513,8 @@ fn run_x11_loop(
             }
         }
 
+        #[cfg(feature = "x11-clipboard")]
+        finish_modifier(modifier.take(), &queue, &waker);
         for (_, (press_id, spec)) in held.drain() {
             if let Some(ev) = spec.action.release(press_id, spec.symbol, spec.states) {
                 queue.lock().unwrap().push_back(ev);

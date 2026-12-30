@@ -56,6 +56,8 @@ mod native_insertion;
 mod global_shortcuts;
 #[cfg(target_os = "linux")]
 mod x11_hotkeys;
+#[cfg(all(target_os = "linux", feature = "x11-clipboard"))]
+mod x11_modifiers;
 #[cfg(target_os = "linux")]
 pub use active_window::{active_app_metadata, detect_active_input_app, detect_active_program, window_inventory, ActiveApp};
 #[cfg(target_os = "linux")]

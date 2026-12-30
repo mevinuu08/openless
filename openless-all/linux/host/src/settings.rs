@@ -442,7 +442,10 @@ fn normalize_fcitx_primary(primary: &str) -> String {
         "arrowdown" | "down" => "Down",
         "arrowleft" | "left" => "Left",
         "arrowright" | "right" => "Right",
-        key if key.strip_prefix('f').is_some_and(|n| n.parse::<u8>().is_ok()) => {
+        key if key
+            .strip_prefix('f')
+            .is_some_and(|n| n.parse::<u8>().is_ok()) =>
+        {
             return key.to_ascii_uppercase();
         }
         _ => return lower,

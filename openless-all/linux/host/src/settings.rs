@@ -426,10 +426,28 @@ fn normalize_fcitx_primary(primary: &str) -> String {
     let trimmed = primary.trim();
     let stripped = trimmed.strip_prefix("Key").unwrap_or(trimmed);
     let lower = stripped.to_ascii_lowercase();
+    // fcitx5 names are case-sensitive and it ignores a name it does not know.
     match lower.as_str() {
-        "menu" => "Menu".to_string(),
-        _ => lower,
+        "menu" => "Menu",
+        "enter" | "return" => "Return",
+        "tab" => "Tab",
+        "esc" | "escape" => "Escape",
+        "backspace" => "BackSpace",
+        "delete" | "del" => "Delete",
+        "home" => "Home",
+        "end" => "End",
+        "pageup" => "Page_Up",
+        "pagedown" => "Page_Down",
+        "arrowup" | "up" => "Up",
+        "arrowdown" | "down" => "Down",
+        "arrowleft" | "left" => "Left",
+        "arrowright" | "right" => "Right",
+        key if key.strip_prefix('f').is_some_and(|n| n.parse::<u8>().is_ok()) => {
+            return key.to_ascii_uppercase();
+        }
+        _ => return lower,
     }
+    .to_string()
 }
 
 pub fn shortcut_to_raw(binding: &ShortcutBinding) -> Result<(u32, u32), BackendError> {
@@ -576,6 +594,26 @@ mod tests {
             modifiers: vec!["ctrl".into(), "alt".into()],
         };
         assert_eq!(binding_to_fcitx_key(&space), "Control+Alt+space");
+    }
+
+    #[test]
+    fn named_primaries_use_the_names_fcitx_knows() {
+        for (primary, name) in [
+            ("F9", "F9"),
+            ("f12", "F12"),
+            ("F", "f"),
+            ("PageUp", "Page_Up"),
+            ("ArrowLeft", "Left"),
+            ("Backspace", "BackSpace"),
+            ("Home", "Home"),
+            ("Esc", "Escape"),
+        ] {
+            let binding = ShortcutBinding {
+                primary: primary.into(),
+                modifiers: Vec::new(),
+            };
+            assert_eq!(binding_to_fcitx_key(&binding), name);
+        }
     }
 
     #[test]
